@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-verify:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        java: ["17", "21"]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK ${{ matrix.java }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+          cache: maven
+
+      - name: Build, test, and package with Maven
+        run: mvn --batch-mode --no-transfer-progress clean verify
+
+      - name: Verify JAR packaging and provided-scope isolation
+        shell: bash
+        run: |
+          python3 - <<'PY' || python - <<'PY'
+          import pathlib, zipfile
+
+          jar_path = pathlib.Path("target/shiro-paymos-1.0.0.jar")
+          sources_jar = pathlib.Path("target/shiro-paymos-1.0.0-sources.jar")
+          javadoc_jar = pathlib.Path("target/shiro-paymos-1.0.0-javadoc.jar")
+          for p in (jar_path, sources_jar, javadoc_jar):
+              assert p.is_file(), f"Missing Maven artifact: {p}"
+
+          with zipfile.ZipFile(jar_path, "r") as jf:
+              entries = set(jf.namelist())
+              shiro_leaks = [e for e in entries if e.startswith("org/apache/shiro/")]
+              servlet_leaks = [e for e in entries if e.startswith("jakarta/servlet/")]
+              assert not shiro_leaks, f"shiro leaked into JAR: {shiro_leaks[:5]}"
+              assert not servlet_leaks, f"jakarta.servlet leaked into JAR: {servlet_leaks[:5]}"
+              assert "META-INF/LICENSE" in entries, "Missing META-INF/LICENSE in JAR"
+              manifest = jf.read("META-INF/MANIFEST.MF").decode("utf-8")
+              assert "Automatic-Module-Name: io.paymos.shiro" in manifest
+
+          print("Verified Maven Central JARs:", jar_path, sources_jar, javadoc_jar)
+          PY
