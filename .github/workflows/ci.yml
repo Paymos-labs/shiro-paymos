@@ -35,11 +35,15 @@ jobs:
         shell: bash
         run: |
           python3 - <<'PY' || python - <<'PY'
-          import pathlib, zipfile
+          import pathlib, xml.etree.ElementTree as ET, zipfile
 
-          jar_path = pathlib.Path("target/shiro-paymos-1.0.0.jar")
-          sources_jar = pathlib.Path("target/shiro-paymos-1.0.0-sources.jar")
-          javadoc_jar = pathlib.Path("target/shiro-paymos-1.0.0-javadoc.jar")
+          pom_root = ET.parse("pom.xml").getroot()
+          ns = {"m": pom_root.tag.split("}")[0].strip("{")} if "}" in pom_root.tag else {}
+          version = (pom_root.findtext("m:version", namespaces=ns) if ns else pom_root.findtext("version")).strip()
+
+          jar_path = pathlib.Path(f"target/shiro-paymos-{version}.jar")
+          sources_jar = pathlib.Path(f"target/shiro-paymos-{version}-sources.jar")
+          javadoc_jar = pathlib.Path(f"target/shiro-paymos-{version}-javadoc.jar")
           for p in (jar_path, sources_jar, javadoc_jar):
               assert p.is_file(), f"Missing Maven artifact: {p}"
 
